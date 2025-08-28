@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Distance & Displacement Simulation</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; }
+    #metrics {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    }
+    #controls {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:active { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <div id="metrics">
+    <p><strong>Distance:</strong> <span id="distance">0</span> m</p>
+    <p><strong>Displacement:</strong> <span id="displacement">0</span> m</p>
+  </div>
+  <div id="controls">
+    <button onclick="moveKid(0,1)">Up</button>
+    <button onclick="moveKid(-1,0)">Left</button>
+    <button onclick="moveKid(1,0)">Right</button>
+    <button onclick="moveKid(0,-1)">Down</button>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/renderers/OrbitControls.js"></script>
+  <script>
+    let scene = new THREE.Scene();
+    let camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+    let renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Lighting
+    const ambient = new THREE.AmbientLight(0xffffff, 0.8);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+    dirLight.position.set(10,20,10);
+    scene.add(dirLight);
+
+    // Field (20x20 fenced ground)
+    const fieldSize = 20;
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(fieldSize, fieldSize),
+      new THREE.MeshPhongMaterial({color: 0x88cc88})
+    );
+    ground.rotation.x = -Math.PI/2;
+    scene.add(ground);
+
+    // Fence (simple border lines)
+    const fenceGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(fieldSize, 1, fieldSize));
+    const fence = new THREE.LineSegments(fenceGeo, new THREE.LineBasicMaterial({color:0x000000}));
+    fence.position.y = 0.5;
+    scene.add(fence);
+
+    // Kid (simple capsule body + sphere head)
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.3, 0.8, 4, 8),
+      new THREE.MeshPhongMaterial({color:0xffaa00})
+    );
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.25, 16, 16),
+      new THREE.MeshPhongMaterial({color:0xffddaa})
+    );
+    head.position.y = 0.8;
+    body.add(head);
+    scene.add(body);
+
+    // Path trace
+    let pathMaterial = new THREE.LineBasicMaterial({color:0x0000ff});
+    let pathPoints = [body.position.clone()];
+    let pathGeometry = new THREE.BufferGeometry().setFromPoints(pathPoints);
+    let pathLine = new THREE.Line(pathGeometry, pathMaterial);
+    scene.add(pathLine);
+
+    // Metrics
+    let totalDistance = 0;
+    let displacement = 0;
+    let startPos = body.position.clone();
+
+    // Camera setup (angled top view)
+    camera.position.set(15,15,15);
+    camera.lookAt(0,0,0);
+
+    function updateMetrics() {
+      document.getElementById("distance").innerText = totalDistance.toFixed(2);
+      displacement = body.position.distanceTo(startPos);
+      document.getElementById("displacement").innerText = displacement.toFixed(2);
+    }
+
+    function moveKid(dx, dz) {
+      const step = 1;
+      let newX = body.position.x + dx*step;
+      let newZ = body.position.z + dz*step;
+
+      // Stay inside field
+      if (Math.abs(newX) > fieldSize/2 - 0.5 || Math.abs(newZ) > fieldSize/2 - 0.5) return;
+
+      let prevPos = body.position.clone();
+      body.position.set(newX, 0, newZ);
+
+      // Update distance
+      totalDistance += prevPos.distanceTo(body.position);
+      updateMetrics();
+
+      // Add trace
+      pathPoints.push(body.position.clone());
+      pathGeometry.setFromPoints(pathPoints);
+
+      // Add distance label in 3D
+      let mid = prevPos.clone().lerp(body.position, 0.5);
+      let dist = prevPos.distanceTo(body.position).toFixed(2);
+      let div = document.createElement('div');
+      div.style.position = 'absolute';
+      div.style.color = 'red';
+      div.style.fontSize = '12px';
+      div.innerText = dist + "m";
+      document.body.appendChild(div);
+
+      // Project 3D to 2D
+      let vector = mid.clone().project(camera);
+      let x = (vector.x * 0.5 + 0.5) * window.innerWidth;
+      let y = (-vector.y * 0.5 + 0.5) * window.innerHeight;
+      div.style.left = x+"px";
+      div.style.top = y+"px";
+
+      setTimeout(()=>div.remove(), 2000); // remove label after 2 sec
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener("resize", ()=>{
+      camera.aspect = window.innerWidth/window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
